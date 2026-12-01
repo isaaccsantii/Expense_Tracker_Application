@@ -2,6 +2,16 @@
   --brand: #1b6b4f;
   --brand-dark: #135239;
   --bg: #f3f5f2;
+  /* Budget status colors: bars use the bright tone, text uses the darker one for contrast */
+  --ok: #2f9e6f;
+  --warn: #e0a100;
+  --over: #d64545;
+  --ok-text: #1d7a52;
+  --warn-text: #8a5a00;
+  --over-text: #b42318;
+  /* Bootstrap links in the brand green */
+  --bs-link-color-rgb: 27, 107, 79;
+  --bs-link-hover-color-rgb: 19, 82, 57;
 }
 
 body {
@@ -46,7 +56,73 @@ main { flex: 1; }
 
 .empty-state { border: 2px dashed #d5d9d3; color: #6c757d; margin: 1rem; }
 
+/* ---------- Phase 2 ---------- */
+
+/* Navigation */
+.nav-links { display: flex; gap: 0.25rem; overflow-x: auto; }
+.nav-pill {
+  color: rgba(255, 255, 255, 0.82); text-decoration: none; white-space: nowrap;
+  padding: 0.3rem 0.75rem; border-radius: 999px; font-size: 0.9rem;
+}
+.nav-pill:hover { color: #fff; background: rgba(255, 255, 255, 0.12); }
+.nav-pill.active { color: var(--brand); background: #fff; font-weight: 600; }
+
+.btn-outline-brand { color: var(--brand); border-color: var(--brand); }
+.btn-outline-brand:hover, .btn-outline-brand:focus { background: var(--brand); color: #fff; border-color: var(--brand); }
+
+/* !important because Bootstrap's .table sets a color on every cell */
+.text-ok { color: var(--ok-text) !important; }
+.text-warn { color: var(--warn-text) !important; }
+.text-over { color: var(--over-text) !important; }
+
+.is-loading { opacity: 0.55; transition: opacity 0.15s; }
+.clickable { cursor: pointer; }
+
+/* Search and filter chips */
+.search-box { width: 100%; max-width: 260px; }
+.filter-bar { background: #f7faf8; border-bottom: 1px solid #eef0ed; }
+.chip {
+  border: 1px solid #cfe3d9; background: #e9f4ee; color: #1f2d27;
+  border-radius: 999px; padding: 0.1rem 0.6rem; font-size: 0.85rem;
+}
+.chip:hover { background: #d8ece1; }
+
+/* Charts */
+.donut-wrap { position: relative; }
+.donut-center {
+  position: absolute; inset: 0; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; pointer-events: none; text-align: center;
+}
+.chart-tooltip {
+  background: #fff; border: 1px solid #dfe3de; border-radius: 0.5rem;
+  padding: 0.4rem 0.6rem; font-size: 0.85rem; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+}
+.recharts-wrapper :focus:not(:focus-visible) { outline: none; }
+.avg-key { display: inline-block; width: 18px; border-top: 2px dashed #5f6b66; vertical-align: middle; margin-right: 4px; }
+.summary-table th { font-size: 0.8rem; color: #6c757d; font-weight: 600; }
+.summary-table tfoot th, .summary-table tfoot td { border-bottom: 0; }
+.category-link { color: inherit; text-decoration: none; }
+.category-link:hover { color: var(--brand); text-decoration: underline; }
+
+/* Budgets */
+.budget-progress { height: 8px; }
+.budget-status.status-ok { color: var(--ok-text); }
+.budget-status.status-warning { color: var(--warn-text); font-weight: 600; }
+.budget-status.status-over { color: var(--over-text); font-weight: 600; }
+.budget-row { border-top: 1px solid #eef0ed; }
+.budget-row:first-child { border-top: 0; }
+.budget-alert { background: #fff8e6; border: 1px solid #f3d98b; color: #4d3800; }
+.budget-alert .status-over { color: var(--over-text); }
+
+/* Categories */
+.cat-swatch { display: inline-block; width: 28px; height: 28px; border-radius: 8px; flex-shrink: 0; }
+.category-chip {
+  display: inline-flex; align-items: center; background: #f3f5f2;
+  border-radius: 999px; padding: 0.2rem 0.7rem; font-size: 0.85rem;
+}
+
 @media (max-width: 575.98px) {
+  .search-box { max-width: none; }
   .expense-row { flex-wrap: wrap; }
   .row-actions { width: 100%; justify-content: flex-end; }
   .stat-value { font-size: 1.3rem; }

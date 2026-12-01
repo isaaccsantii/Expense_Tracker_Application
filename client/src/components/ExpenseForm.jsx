@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { todayISO } from "../utils.js";
+import CategoryOptions from "./CategoryOptions.jsx";
 
 // Controlled form for adding or editing an expense.
 // initial: existing expense when editing; onSubmit(values) returns a promise.
@@ -60,7 +61,7 @@ export default function ExpenseForm({ categories, initial, onSubmit, onCancel, s
           <label htmlFor={`${idp}-cat`} className="form-label small mb-1">Category</label>
           <select id={`${idp}-cat`} className="form-select" value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
             <option value="">Choose…</option>
-            {categories.map((c) => <option key={c.category_id} value={c.category_id}>{c.name}</option>)}
+            <CategoryOptions categories={categories} />
           </select>
         </div>
         <div className="col-12">
