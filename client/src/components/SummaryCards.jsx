@@ -1,10 +1,13 @@
-import { money } from "../utils.js";
+import { Link } from "react-router-dom";
+import { currentMonth, money } from "../utils.js";
 
-// Phase-1 monthly snapshot: total, number of expenses, top category, and a
-// simple category breakdown. Charts and deeper analytics come in Phase 2.
-export default function SummaryCards({ summary }) {
+// Dashboard snapshot: month total, number of expenses, top category, and a "where it went"
+// breakdown. The full Summary page (Phase 2) adds charts, averages and the month-to-month comparison.
+export default function SummaryCards({ summary, month }) {
   if (!summary) return null;
-  const { total, count, topCategory, byCategory } = summary;
+  const { total, count, topCategory } = summary;
+  const byCategory = summary.byCategory.filter((c) => c.total > 0);
+  const summaryLink = month === currentMonth() ? "/summary" : `/summary?month=${month}`;
 
   return (
     <>
@@ -33,11 +36,14 @@ export default function SummaryCards({ summary }) {
       {byCategory.length > 0 && (
         <div className="card shadow-sm border-0 mb-4">
           <div className="card-body">
-            <h2 className="h6 mb-3">Where it went</h2>
+            <div className="d-flex justify-content-between align-items-baseline mb-3">
+              <h2 className="h6 mb-0">Where it went</h2>
+              <Link to={summaryLink} className="small">Charts and full summary</Link>
+            </div>
             {byCategory.map((c) => {
               const pct = total ? Math.round((c.total / total) * 100) : 0;
               return (
-                <div key={c.category} className="mb-2">
+                <div key={c.category_id} className="mb-2">
                   <div className="d-flex justify-content-between small">
                     <span><span className="cat-dot me-2" style={{ background: c.color }} />{c.category}</span>
                     <span className="text-muted">{money(c.total)} · {pct === 0 ? "<1" : pct}%</span>

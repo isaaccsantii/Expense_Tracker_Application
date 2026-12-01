@@ -1,55 +1,113 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import api, { errorMessage } from "../api/client.js";
 import ExpenseForm from "../components/ExpenseForm.jsx";
 import ExpenseList from "../components/ExpenseList.jsx";
+import MonthNav from "../components/MonthNav.jsx";
 import SummaryCards from "../components/SummaryCards.jsx";
-import { currentMonth, money, monthLabel, shiftMonth } from "../utils.js";
+import CategoryOptions from "../components/CategoryOptions.jsx";
+import { downloadCSV, expensesToCSV } from "../csv.js";
+import { currentMonth, money, prettyDate, validMonth } from "../utils.js";
+
+const DEFAULTS = { category: "all", sort: "date_desc" };
 
 export default function Dashboard() {
+  // Filters live in the URL (?month=2026-10&category=3&day=2026-10-16&q=pizza&sort=amount_desc),
+  // so the Summary page's charts can link straight to a filtered list (drill-down)
+  const [params, setParams] = useSearchParams();
+  const month = validMonth(params.get("month"));
+  const categoryFilter = params.get("category") || DEFAULTS.category;
+  const day = params.get("day") || "";
+  const sort = params.get("sort") || DEFAULTS.sort;
+  const q = params.get("q") || "";
+
   const [categories, setCategories] = useState([]);
-  const [month, setMonth] = useState(currentMonth());
-  const [categoryFilter, setCategoryFilter] = useState("all");
-  const [sort, setSort] = useState("date_desc");
   const [expenses, setExpenses] = useState([]);
   const [listTotal, setListTotal] = useState(0);
   const [summary, setSummary] = useState(null);
+  const [alerts, setAlerts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [searchText, setSearchText] = useState(q);
+  const pushedQ = useRef(q);
+  const request = useRef(null);
 
-  // Categories only need to load once
+  // Changes some filters and keeps the others. Default values are dropped so URLs stay short.
+  const updateFilters = useCallback(
+    (changes, options) => {
+      setParams((prev) => {
+        const next = new URLSearchParams(prev);
+        for (const [key, value] of Object.entries(changes)) {
+          if (!value || value === DEFAULTS[key] || (key === "month" && value === currentMonth())) next.delete(key);
+          else next.set(key, value);
+        }
+        return next;
+      }, options);
+    },
+    [setParams]
+  );
+
   useEffect(() => {
     api.get("/categories").then((res) => setCategories(res.data.categories)).catch((err) => setError(errorMessage(err)));
   }, []);
 
-  // Reload the list and the summary whenever the month, filter or sort changes
+  // Loads the list, the month summary and the budget warnings together. A new load aborts the
+  // previous one, so fast typing or clicking can't let an old response overwrite a newer one.
   const load = useCallback(async () => {
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
     setLoading(true);
     try {
-      const [list, sum] = await Promise.all([
-        api.get("/expenses", { params: { month, category_id: categoryFilter, sort } }),
-        api.get("/expenses/summary", { params: { month } }),
+      // A search looks through every month; otherwise the list shows the selected month (or one day of it)
+      const listParams = q ? { q, category_id: categoryFilter, sort } : { month, day, category_id: categoryFilter, sort };
+      const [list, sum, budgets] = await Promise.all([
+        api.get("/expenses", { params: listParams, signal: controller.signal }),
+        api.get("/summary", { params: { month }, signal: controller.signal }),
+        api.get("/budgets", { params: { month }, signal: controller.signal }),
       ]);
       setExpenses(list.data.expenses);
       setListTotal(list.data.total);
       setSummary(sum.data);
+      setAlerts(budgets.data.budgets.filter((b) => b.status === "warning" || b.status === "over"));
       setError("");
     } catch (err) {
-      setError(errorMessage(err));
+      if (!controller.signal.aborted) setError(errorMessage(err));
     } finally {
-      setLoading(false);
+      if (request.current === controller) setLoading(false);
     }
-  }, [month, categoryFilter, sort]);
+  }, [month, day, categoryFilter, sort, q]);
 
   useEffect(() => {
     load();
+    return () => request.current?.abort();
   }, [load]);
 
-  // After any change, reload so the list, totals and breakdown stay in sync
+  // Search box: wait until typing pauses for 300 ms, then put the text in the URL (one request, not one per key)
+  useEffect(() => {
+    const text = searchText.trim();
+    if (text === pushedQ.current) return;
+    const timer = setTimeout(() => {
+      pushedQ.current = text;
+      updateFilters({ q: text, day: "" }, { replace: true });
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [searchText, updateFilters]);
+
+  // If the URL's search changes some other way (Back button, Clear), show it in the box
+  useEffect(() => {
+    if (q !== pushedQ.current) {
+      pushedQ.current = q;
+      setSearchText(q);
+    }
+  }, [q]);
+
+  // After any change, reload so the list, totals, breakdown and budget warnings stay in sync
   async function addExpense(values) {
     try {
       const res = await api.post("/expenses", values);
-      const added = res.data.expense;
-      if (added.expense_date.slice(0, 7) !== month) setMonth(added.expense_date.slice(0, 7)); // jump to that month
+      const addedMonth = res.data.expense.expense_date.slice(0, 7);
+      if (!q && addedMonth !== month) updateFilters({ month: addedMonth, day: "" }); // jump to that month
       else await load();
     } catch (err) {
       throw new Error(errorMessage(err));
@@ -74,53 +132,108 @@ export default function Dashboard() {
     }
   }
 
-  const isCurrentMonth = month === currentMonth();
+  function exportCSV() {
+    const name = q ? "search" : day || month;
+    downloadCSV(`pocket-ledger-${name}.csv`, expensesToCSV(expenses));
+  }
+
+  const clearSearch = () => {
+    setSearchText("");
+    pushedQ.current = "";
+    updateFilters({ q: "" });
+  };
+  const categoryName = categories.find((c) => String(c.category_id) === categoryFilter)?.name;
+  const monthQuery = month === currentMonth() ? "" : `?month=${month}`;
 
   return (
     <>
-      {/* Month navigation */}
       <div className="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
-        <div className="d-flex align-items-center gap-2">
-          <button className="btn btn-outline-secondary btn-sm" onClick={() => setMonth(shiftMonth(month, -1))} aria-label="Previous month">‹</button>
-          <h1 className="h4 mb-0 month-title">{monthLabel(month)}</h1>
-          <button className="btn btn-outline-secondary btn-sm" onClick={() => setMonth(shiftMonth(month, 1))}
-                  disabled={isCurrentMonth} aria-label="Next month">›</button>
-        </div>
-        {!isCurrentMonth && (
-          <button className="btn btn-link btn-sm" onClick={() => setMonth(currentMonth())}>Back to this month</button>
-        )}
+        <MonthNav month={month} onChange={(m) => updateFilters({ month: m, day: "" })} title="Dashboard" />
+        <form className="search-box" role="search" onSubmit={(e) => e.preventDefault()}>
+          <label htmlFor="search" className="visually-hidden">Search descriptions in all months</label>
+          <input id="search" type="search" className="form-control form-control-sm" placeholder="Search all months…"
+                 value={searchText} onChange={(e) => setSearchText(e.target.value)} maxLength={100} />
+        </form>
       </div>
 
       {error && <div className="alert alert-danger py-2">{error}</div>}
 
       <div className="row g-4">
         <div className="col-lg-8 order-2 order-lg-1">
-          <SummaryCards summary={summary} />
+          {!q && alerts.length > 0 && (
+            <div className="alert budget-alert py-2 px-3" role="status">
+              <div className="d-flex justify-content-between gap-2">
+                <strong className="small">Budget check</strong>
+                <Link to={`/budgets${monthQuery}`} className="small">See budgets</Link>
+              </div>
+              <ul className="list-unstyled small mb-0 mt-1">
+                {alerts.map((b) => (
+                  <li key={b.category_id} className={`status-${b.status}`}>
+                    <span aria-hidden="true">! </span>
+                    <strong>{b.category}</strong>{" "}
+                    {b.status === "over"
+                      ? `is ${money(-b.remaining)} over its ${money(b.monthly_limit)} budget`
+                      : `has used ${b.percent}% of its ${money(b.monthly_limit)} budget`}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {!q && <SummaryCards summary={summary} month={month} />}
 
           <div className="card shadow-sm border-0">
             <div className="card-header bg-white d-flex flex-wrap gap-2 align-items-center justify-content-between">
               <h2 className="h6 mb-0">
-                Expenses <span className="text-muted fw-normal">({expenses.length} · {money(listTotal)})</span>
+                {q ? <>Results for “{q}” <span className="text-muted fw-normal">in all months</span></> : "Expenses"}{" "}
+                <span className="text-muted fw-normal">({expenses.length} · {money(listTotal)})</span>
               </h2>
-              <div className="d-flex gap-2">
-                <select className="form-select form-select-sm" aria-label="Filter by category" value={categoryFilter}
-                        onChange={(e) => setCategoryFilter(e.target.value)}>
+              <div className="d-flex flex-wrap gap-2">
+                <select className="form-select form-select-sm w-auto" aria-label="Filter by category" value={categoryFilter}
+                        onChange={(e) => updateFilters({ category: e.target.value })}>
                   <option value="all">All categories</option>
-                  {categories.map((c) => <option key={c.category_id} value={c.category_id}>{c.name}</option>)}
+                  <CategoryOptions categories={categories} />
                 </select>
-                <select className="form-select form-select-sm" aria-label="Sort expenses" value={sort}
-                        onChange={(e) => setSort(e.target.value)}>
+                <select className="form-select form-select-sm w-auto" aria-label="Sort expenses" value={sort}
+                        onChange={(e) => updateFilters({ sort: e.target.value })}>
                   <option value="date_desc">Newest first</option>
                   <option value="date_asc">Oldest first</option>
                   <option value="amount_desc">Highest amount</option>
                   <option value="amount_asc">Lowest amount</option>
                 </select>
+                <button className="btn btn-sm btn-outline-brand" onClick={exportCSV} disabled={expenses.length === 0}
+                        title="Download the expenses in this list as a CSV file">Export CSV</button>
               </div>
             </div>
-            {loading ? (
+
+            {(q || day || categoryFilter !== "all") && (
+              <div className="filter-bar px-3 py-2 d-flex flex-wrap align-items-center gap-2 small">
+                <span className="text-muted">Showing:</span>
+                {q && (
+                  <button className="chip" onClick={clearSearch} aria-label={`Clear search for ${q}`}>
+                    Search “{q}” <span aria-hidden="true">×</span>
+                  </button>
+                )}
+                {categoryFilter !== "all" && (
+                  <button className="chip" onClick={() => updateFilters({ category: "all" })} aria-label="Clear category filter">
+                    {categoryName || "Category"} <span aria-hidden="true">×</span>
+                  </button>
+                )}
+                {day && (
+                  <button className="chip" onClick={() => updateFilters({ day: "" })} aria-label="Clear day filter">
+                    {prettyDate(day)} <span aria-hidden="true">×</span>
+                  </button>
+                )}
+                {!q && <Link to={`/summary${monthQuery}`} className="ms-auto">Back to summary</Link>}
+              </div>
+            )}
+
+            {loading && expenses.length === 0 ? (
               <p className="text-muted p-3 mb-0">Loading…</p>
             ) : (
-              <ExpenseList expenses={expenses} categories={categories} onUpdate={updateExpense} onDelete={deleteExpense} />
+              <div className={loading ? "is-loading" : ""}>
+                <ExpenseList expenses={expenses} categories={categories} onUpdate={updateExpense} onDelete={deleteExpense} />
+              </div>
             )}
           </div>
         </div>
